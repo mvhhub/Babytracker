@@ -8,8 +8,6 @@
   --fd: #e98a4b;
   --lu: #3b9c8a;
   box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,12 +45,13 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: 16px/1.4 Figtree, system-ui, sans-serif;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
 
 main {
   max-width: 420px;
   margin: auto;
-  padding: 16px 16px 100px;
+  padding: 16px 16px calc(100px + env(safe-area-inset-bottom, 0px));
 }
 
 h1 {
@@ -299,7 +298,7 @@ nav {
   gap: 8px;
   background: var(--card);
   border-top: 1px solid var(--line);
-  padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 10px calc(10px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
 }
 
 nav button {
