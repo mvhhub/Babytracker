@@ -76,6 +76,19 @@ function parseTimeTodayOrYesterday(hhmm, baseDayTs = dayStart(0)) {
   return t > Date.now() ? t - D : t;
 }
 
+function isBreast(e) {
+  return e.type === 'feed' && (e.side === 'L' || e.side === 'R');
+}
+
+function activeBreast() {
+  return state.events.find(e => isBreast(e) && e.end === null) || null;
+}
+
+function breastText(e) {
+  if (e.end === null) return `${e.side} bezig`;
+  return `${e.side} ${dur(e.end - e.start)}`;
+}
+
 function activeSleep() {
   return state.events.find(e => e.type === 'sleep' && e.end === null) || null;
 }
@@ -87,7 +100,10 @@ function feedsOnDay(b) {
 }
 
 function feedSum(b) {
-  return feedsOnDay(b).reduce((total, e) => total + (e.ml || 0), 0);
+  return feedsOnDay(b).reduce(
+    (total, e) => total + (isBreast(e) ? 0 : e.ml || 0),
+    0
+  );
 }
 
 function sleepsStartedOnDay(b) {
@@ -159,11 +175,9 @@ function eventLabel(e) {
     return `Slaap, ${e.end === null ? 'bezig' : dur(e.end - e.start)}`;
   }
   if (e.type === 'feed') {
+    if (isBreast(e)) return breastText(e);
     const base = SIDE_NAMES[e.side] || 'Fles';
-    if (e.side === 'bottle') {
-      return `${base}, ${e.ml != null ? `${e.ml} ml` : 'hoeveelheid onbekend'}`;
-    }
-    return base;
+    return `${base}, ${e.ml != null ? `${e.ml} ml` : 'hoeveelheid onbekend'}`;
   }
   return 'Luier';
 }
@@ -282,9 +296,16 @@ function openFeedSheet(existing = null) {
       sheet.querySelectorAll('[data-side]').forEach(btn => {
         btn.onclick = () => {
           const side = btn.dataset.side;
-          const start = safeResolve();
-          if (isEdit) updateEvent(existing.id, { start, side, ml: null });
-          else addEvent({ type: 'feed', start, side, ml: null });
+          if (isEdit) {
+            const start = safeResolve();
+            const patch = { start, side, ml: null };
+            if (isBreast(existing) && existing.end != null) {
+              patch.end = start + Math.max(0, existing.end - existing.start);
+            }
+            updateEvent(existing.id, patch);
+          } else {
+            startBreastFeed(side);
+          }
           closeSheet();
         };
       });
@@ -396,6 +417,23 @@ function editEvent(event) {
   else openDiaperSheet(event);
 }
 
+function startBreastFeed(side) {
+  const now = Date.now();
+  const active = activeBreast();
+  if (active) {
+    if (active.side === side) return;
+    updateEvent(active.id, { end: now });
+  }
+  addEvent({ type: 'feed', start: now, end: null, side, ml: null });
+}
+
+function stopBreastFeed() {
+  const active = activeBreast();
+  if (active) {
+    updateEvent(active.id, { end: Date.now() });
+  }
+}
+
 function handleSleepToggle() {
   const z = activeSleep();
   if (z) {
@@ -418,26 +456,56 @@ function handleDelete(id) {
 }
 
 function renderToday() {
+  const now = Date.now();
   const b = dayStart(0);
   const key = dateKey(b);
   const z = activeSleep();
+  const bFeed = activeBreast();
   const lastFeed = state.events
     .filter(e => e.type === 'feed')
     .sort((a, c) => c.start - a.start)[0];
+  const lastFinishedSleep = state.events
+    .filter(e => e.type === 'sleep' && e.end != null)
+    .sort((a, c) => c.end - a.end)[0];
+  const lastFinishedBreast = state.events
+    .filter(e => isBreast(e) && e.end != null)
+    .sort((a, c) => c.start - a.start)[0];
+  const feedLine = lastFeed
+    ? `Laatste voeding: ${dur(now - lastFeed.start)} geleden`
+    : 'Laatste voeding: –';
+  const sleepLine = z
+    ? `Slaapt nu: ${dur(now - z.start)}`
+    : lastFinishedSleep
+      ? `Laatste slaap: ${dur(now - lastFinishedSleep.end)} geleden`
+      : 'Laatste slaap: –';
   const todayFeeds = feedsOnDay(b);
   const activeTags = state.days[key]?.tags || [];
   const todayItems = eventsInDay(b).sort((a, c) => c.start - a.start);
   const colorMap = { sleep: 'sl', feed: 'fd', diaper: 'lu' };
 
   return `
-    <h1>${z ? `Slaapt nu, ${dur(Date.now() - z.start)}` : 'Wakker'}</h1>
-    <p class="m">${
-      lastFeed
-        ? `Laatste voeding ${dur(Date.now() - lastFeed.start)} geleden (${(SIDE_NAMES[lastFeed.side] || 'fles').toLowerCase()})`
-        : 'Nog geen voeding'
-    }</p>
+    <div style="margin-bottom:8px">
+      <p class="m" style="margin:2px 0">${feedLine}</p>
+      <p class="m" style="margin:2px 0">${sleepLine}</p>
+    </div>
     ${ringSvg()}
     <p class="center"><b>${feedSum(b)} ml</b> in ${todayFeeds.length} ${todayFeeds.length === 1 ? 'voeding' : 'voedingen'}</p>
+    ${
+      bFeed
+        ? `<div class="center" style="margin:8px 0">
+            <p class="m" style="margin:4px 0"><b>${SIDE_NAMES[bFeed.side]}: ${dur(now - bFeed.start)}</b></p>
+            <div class="two">
+              <button type="button" class="big btn-fd" style="padding:12px" id="btn-breast-stop">Stop</button>
+              <button type="button" id="btn-breast-switch">${bFeed.side === 'L' ? 'Rechts' : 'Links'}</button>
+            </div>
+          </div>`
+        : ''
+    }
+    ${
+      state.settings.bo && lastFinishedBreast
+        ? `<p class="m center">Laatste borst: ${lastFinishedBreast.side === 'L' ? 'links' : 'rechts'}, duurde ${dur(lastFinishedBreast.end - lastFinishedBreast.start)}</p>`
+        : ''
+    }
     <div class="two">
       <button type="button" class="big btn-fd" id="btn-feed">Voeding</button>
       <button type="button" class="big btn-sl" id="btn-sleep">${z ? 'Wakker geworden' : 'Start slaap'}</button>
@@ -503,7 +571,7 @@ function renderOverview() {
               <b>${dayLabel(n)}</b>
               <p class="table-head-fd">Voeding</p>
               <div style="min-height:${maxFeedRows}px">
-                ${feeds.map(e => cell(e, e.ml != null ? e.ml : '??')).join('')}
+                ${feeds.map(e => cell(e, isBreast(e) ? breastText(e) : e.ml != null ? e.ml : '??')).join('')}
               </div>
               <div class="table-sum-fd"><b>${feedSum(b)} ml</b></div>
               <p class="table-head-sl">Slaap (min)</p>
@@ -649,6 +717,15 @@ function bindViewEvents() {
     $('btn-feed').onclick = () => openFeedSheet();
     $('btn-sleep').onclick = handleSleepToggle;
     $('btn-nap').onclick = () => openSleepSheet();
+    const stopBreastBtn = $('btn-breast-stop');
+    if (stopBreastBtn) stopBreastBtn.onclick = stopBreastFeed;
+    const switchBreastBtn = $('btn-breast-switch');
+    if (switchBreastBtn) {
+      switchBreastBtn.onclick = () => {
+        const active = activeBreast();
+        if (active) startBreastFeed(active.side === 'L' ? 'R' : 'L');
+      };
+    }
     const diaperBtn = $('btn-diaper');
     if (diaperBtn) {
       diaperBtn.onclick = () => addEvent({ type: 'diaper', start: Date.now() });

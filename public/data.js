@@ -174,10 +174,11 @@ export function dateKey(ts) {
 export function addEvent({ type, start, end = null, ml = null, side = null, by = null, id = null }) {
   if (!currentUser) return null;
   const eventId = id || makeId();
+  const isBreast = type === 'feed' && (side === 'L' || side === 'R');
   const data = {
     type,
     start,
-    end: type === 'sleep' ? end : null,
+    end: type === 'sleep' || isBreast ? end : null,
     ml: type === 'feed' && (side || 'bottle') === 'bottle' ? (ml ?? null) : null,
     side: type === 'feed' ? (side || 'bottle') : null,
     by: by || currentUser.uid,
@@ -206,10 +207,11 @@ export function deleteEvent(id) {
 
 export function restoreEvent(item) {
   if (!currentUser || !item || !item.id) return;
+  const isBreast = item.type === 'feed' && (item.side === 'L' || item.side === 'R');
   const data = {
     type: item.type,
     start: item.start,
-    end: item.type === 'sleep' ? (item.end ?? null) : null,
+    end: item.type === 'sleep' || isBreast ? (item.end ?? null) : null,
     ml: item.type === 'feed' && (item.side || 'bottle') === 'bottle' ? (item.ml ?? null) : null,
     side: item.type === 'feed' ? (item.side || 'bottle') : null,
     by: item.by || currentUser.uid,
