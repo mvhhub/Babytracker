@@ -1,4 +1,4 @@
-const CACHE = 'ritme-v1';
+const CACHE = 'ritme-v2';
 const ASSETS = [
   './',
   './index.html',
