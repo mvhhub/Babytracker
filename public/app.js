@@ -1,5 +1,8 @@
 import {
   subscribe,
+  subscribeAuth,
+  login,
+  logout,
   dateKey,
   addEvent,
   updateEvent,
@@ -23,6 +26,8 @@ const SIDE_NAMES = {
 const $ = id => document.getElementById(id);
 
 let state = { events: [], days: {}, settings: { bo: false, lu: false } };
+let authState = { user: null, ready: false };
+let loginError = '';
 let tab = 'Vandaag';
 let view = 'Tabel';
 let lastMl = 120;
@@ -559,6 +564,21 @@ function renderOverview() {
   return html;
 }
 
+function renderLogin() {
+  return `
+    <h1>Ritme</h1>
+    <p class="m note">Log in met het gezamenlijke ouder-account.</p>
+    <form id="login-form">
+      <label class="field" for="login-email">E-mailadres</label>
+      <input id="login-email" type="email" autocomplete="email" required>
+      <label class="field" for="login-password">Wachtwoord</label>
+      <input id="login-password" type="password" autocomplete="current-password" required>
+      ${loginError ? `<p class="note" style="color:var(--fd)">${loginError}</p>` : ''}
+      <button type="submit" class="btn-sl btn-full" id="btn-login" style="margin-top:12px">Inloggen</button>
+    </form>
+  `;
+}
+
 function renderSettings() {
   return `
     <h1>Aanpassen</h1>
@@ -568,26 +588,55 @@ function renderSettings() {
       <button type="button" id="btn-lu">Luiers: ${state.settings.lu ? 'aan' : 'uit'}</button>
       <button type="button" id="btn-logout">Uitloggen</button>
     </div>
-    <p class="m note">Gegevens worden nu lokaal op dit apparaat opgeslagen. Samen delen komt in fase 2.</p>
+    <p class="m note">Ingelogd als ${authState.user?.email || ''}.</p>
   `;
 }
 
 function render() {
   const app = $('app');
+  const nav = $('nav');
+
+  if (!authState.ready) {
+    nav.hidden = true;
+    app.innerHTML = `<p class="m center" style="margin-top:40px">Laden…</p>`;
+    return;
+  }
+
+  if (!authState.user) {
+    nav.hidden = true;
+    app.innerHTML = renderLogin();
+    $('login-form').onsubmit = async e => {
+      e.preventDefault();
+      const email = $('login-email').value.trim();
+      const password = $('login-password').value;
+      const btn = $('btn-login');
+      btn.disabled = true;
+      loginError = '';
+      try {
+        await login(email, password);
+      } catch {
+        loginError = 'Inloggen mislukt. Controleer e-mailadres en wachtwoord.';
+        render();
+      }
+    };
+    return;
+  }
+
+  nav.hidden = false;
   if (tab === 'Vandaag') app.innerHTML = renderToday();
   else if (tab === 'Overzicht') app.innerHTML = renderOverview();
   else app.innerHTML = renderSettings();
 
   bindViewEvents();
 
-  $('nav').innerHTML = ['Vandaag', 'Overzicht', 'Aanpassen']
+  nav.innerHTML = ['Vandaag', 'Overzicht', 'Aanpassen']
     .map(
       t =>
         `<button type="button" class="${t === tab ? 'on' : ''}" data-tab="${t}">${t}</button>`
     )
     .join('');
 
-  $('nav').querySelectorAll('[data-tab]').forEach(btn => {
+  nav.querySelectorAll('[data-tab]').forEach(btn => {
     btn.onclick = () => {
       tab = btn.dataset.tab;
       render();
@@ -627,17 +676,26 @@ function bindViewEvents() {
     $('btn-theme').onclick = toggleTheme;
     $('btn-bo').onclick = () => updateSettings({ bo: !state.settings.bo });
     $('btn-lu').onclick = () => updateSettings({ lu: !state.settings.lu });
-    $('btn-logout').onclick = () =>
-      showToast('Inloggen komt in fase 2.');
+    $('btn-logout').onclick = () => {
+      closeSheet();
+      logout();
+    };
   }
 }
 
 $('sheet-backdrop').onclick = closeSheet;
 
 applyInitialTheme();
-subscribe(next => {
-  state = next;
+subscribeAuth(next => {
+  authState = next;
+  if (next.user) loginError = '';
   render();
 });
+subscribe(next => {
+  state = next;
+  if (authState.user) render();
+});
 
-setInterval(render, 30000);
+setInterval(() => {
+  if (authState.user) render();
+}, 30000);

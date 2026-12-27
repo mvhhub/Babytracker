@@ -1,0 +1,176 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: events
+// Document ID: {eventId} (UUID or generated string)
+// Access: read, create, update, delete (only the two allowed parent UIDs)
+// Fields:
+//   - type: string (required, enum: 'feed' | 'sleep' | 'diaper')
+//   - start: number (required, timestamp in ms, >= 0)
+//   - end: null | number (required, >= 0 when type == 'sleep', null otherwise)
+//   - ml: null | number (required, >= 0 when type == 'feed' && side == 'bottle', null otherwise)
+//   - side: null | string (required, enum: 'L' | 'R' | 'bottle' when type == 'feed', null otherwise)
+//   - by: string (required, immutable on update, must be one of the two allowed parent UIDs;
+//         undo/restore calls setDoc with the original item.by)
+//
+// Collection: days
+// Document ID: {dayId} (format: YYYY-MM-DD)
+// Access: read, create, update, delete (only the two allowed parent UIDs)
+// Fields:
+//   - tags: list (required, max size 10, each element is a non-empty string <= 50 chars)
+//
+// Collection: settings
+// Document ID: shared (singleton document)
+// Access: read, create, update (only the two allowed parent UIDs; delete denied)
+// Fields:
+//   - bo: bool (required) - borstvoeding enabled
+//   - lu: bool (required) - luiers enabled
+//
+// All other paths are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the UID is one of the two allowed parents
+    function isParentUid(uid) {
+      return uid is string &&
+        uid in [
+          'fhjDosZiUtNHfJqdSqz75sEKG3J2',
+          'WlV4DukyFHQ727F20KTBCQYq2et2',
+        ];
+    }
+
+    // Check if the authenticated caller is one of the two allowed parents
+    function isParent() {
+      return request.auth != null && isParentUid(request.auth.uid);
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate YYYY-MM-DD format (format only, not calendar logic)
+    function isValidDayId(dayId) {
+      return dayId is string && dayId.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // Validate an individual tag element if the list has reached that index
+    function isValidTagAt(tags, idx) {
+      return tags.size() <= idx ||
+        (tags[idx] is string && tags[idx].size() > 0 && tags[idx].size() <= 50);
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidEvent(data) {
+      let allowedKeys = ['type', 'start', 'end', 'ml', 'side', 'by'];
+      let validType = data.type is string && data.type in ['feed', 'sleep', 'diaper'];
+      let validStart = data.start is number && data.start >= 0;
+      let validEnd =
+        (data.type == 'sleep' && (data.end == null || (data.end is number && data.end >= 0))) ||
+        (data.type != 'sleep' && data.end == null);
+      let validSide =
+        (data.type == 'feed' && data.side is string && data.side in ['L', 'R', 'bottle']) ||
+        (data.type != 'feed' && data.side == null);
+      let validMl =
+        (data.type == 'feed' && data.side == 'bottle' &&
+          (data.ml == null || (data.ml is number && data.ml >= 0))) ||
+        ((data.type != 'feed' || data.side != 'bottle') && data.ml == null);
+      let validBy = isParentUid(data.by);
+
+      return hasRequiredFields(allowedKeys) &&
+        hasOnlyAllowedFields(allowedKeys) &&
+        validType &&
+        validStart &&
+        validEnd &&
+        validSide &&
+        validMl &&
+        validBy;
+    }
+
+    function isValidDay(data) {
+      let allowedKeys = ['tags'];
+      return hasRequiredFields(allowedKeys) &&
+        hasOnlyAllowedFields(allowedKeys) &&
+        data.tags is list &&
+        data.tags.size() <= 10 &&
+        isValidTagAt(data.tags, 0) &&
+        isValidTagAt(data.tags, 1) &&
+        isValidTagAt(data.tags, 2) &&
+        isValidTagAt(data.tags, 3) &&
+        isValidTagAt(data.tags, 4) &&
+        isValidTagAt(data.tags, 5) &&
+        isValidTagAt(data.tags, 6) &&
+        isValidTagAt(data.tags, 7) &&
+        isValidTagAt(data.tags, 8) &&
+        isValidTagAt(data.tags, 9);
+    }
+
+    function isValidSettings(data) {
+      let allowedKeys = ['bo', 'lu'];
+      return hasRequiredFields(allowedKeys) &&
+        hasOnlyAllowedFields(allowedKeys) &&
+        data.bo is bool &&
+        data.lu is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /events/{eventId} {
+      allow read: if isParent();
+      allow create: if isParent() && isValidEvent(request.resource.data);
+      allow update: if isParent() &&
+        isValidEvent(request.resource.data) &&
+        areImmutableFieldsUnchanged(['by']);
+      allow delete: if isParent();
+    }
+
+    match /days/{dayId} {
+      allow read: if isParent();
+      allow create: if isParent() &&
+        isValidDayId(dayId) &&
+        isValidDay(request.resource.data);
+      allow update: if isParent() &&
+        isValidDayId(dayId) &&
+        isValidDay(request.resource.data);
+      allow delete: if isParent();
+    }
+
+    match /settings/shared {
+      allow read: if isParent();
+      allow create: if isParent() && isValidSettings(request.resource.data);
+      allow update: if isParent() && isValidSettings(request.resource.data);
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
