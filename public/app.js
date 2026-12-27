@@ -80,8 +80,12 @@ function isBreast(e) {
   return e.type === 'feed' && (e.side === 'L' || e.side === 'R');
 }
 
+function openBreasts() {
+  return state.events.filter(e => isBreast(e) && e.end === null);
+}
+
 function activeBreast() {
-  return state.events.find(e => isBreast(e) && e.end === null) || null;
+  return openBreasts().sort((a, c) => c.start - a.start)[0] || null;
 }
 
 function breastText(e) {
@@ -175,7 +179,10 @@ function eventLabel(e) {
     return `Slaap, ${e.end === null ? 'bezig' : dur(e.end - e.start)}`;
   }
   if (e.type === 'feed') {
-    if (isBreast(e)) return breastText(e);
+    if (isBreast(e)) {
+      if (e.end === null) return `${e.side} bezig`;
+      return `${e.side}, ${dur(e.end - e.start)} (tot ${hm(e.end)})`;
+    }
     const base = SIDE_NAMES[e.side] || 'Fles';
     return `${base}, ${e.ml != null ? `${e.ml} ml` : 'hoeveelheid onbekend'}`;
   }
@@ -419,19 +426,16 @@ function editEvent(event) {
 
 function startBreastFeed(side) {
   const now = Date.now();
+  const open = openBreasts();
   const active = activeBreast();
-  if (active) {
-    if (active.side === side) return;
-    updateEvent(active.id, { end: now });
-  }
+  if (active && active.side === side && open.length === 1) return;
+  open.forEach(e => updateEvent(e.id, { end: now }));
   addEvent({ type: 'feed', start: now, end: null, side, ml: null });
 }
 
 function stopBreastFeed() {
-  const active = activeBreast();
-  if (active) {
-    updateEvent(active.id, { end: Date.now() });
-  }
+  const now = Date.now();
+  openBreasts().forEach(e => updateEvent(e.id, { end: now }));
 }
 
 function handleSleepToggle() {

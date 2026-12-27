@@ -12,7 +12,7 @@ rules_version = '2';
 // Fields:
 //   - type: string (required, enum: 'feed' | 'sleep' | 'diaper')
 //   - start: number (required, timestamp in ms, >= 0)
-//   - end: null | number (required, >= 0 when type == 'sleep', null otherwise)
+//   - end: null | number (required, >= 0 when type == 'sleep' or (type == 'feed' && side in ['L', 'R']), null otherwise)
 //   - ml: null | number (required, >= 0 when type == 'feed' && side == 'bottle', null otherwise)
 //   - side: null | string (required, enum: 'L' | 'R' | 'bottle' when type == 'feed', null otherwise)
 //   - by: string (required, immutable on update, must be one of the two allowed parent UIDs;
@@ -91,8 +91,10 @@ service cloud.firestore {
       let validType = data.type is string && data.type in ['feed', 'sleep', 'diaper'];
       let validStart = data.start is number && data.start >= 0;
       let validEnd =
-        (data.type == 'sleep' && (data.end == null || (data.end is number && data.end >= 0))) ||
-        (data.type != 'sleep' && data.end == null);
+        ((data.type == 'sleep' || (data.type == 'feed' && data.side in ['L', 'R'])) &&
+          (data.end == null || (data.end is number && data.end >= 0))) ||
+        (data.type != 'sleep' && !(data.type == 'feed' && data.side in ['L', 'R']) &&
+          data.end == null);
       let validSide =
         (data.type == 'feed' && data.side is string && data.side in ['L', 'R', 'bottle']) ||
         (data.type != 'feed' && data.side == null);
