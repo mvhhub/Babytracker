@@ -1,0 +1,83 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ritme, babytracker demo</title>
+<meta name="claude:search" content="Demo van een Nederlandse babytracker voor Android. Je registreert voedingen, slaap en luiers, ziet de dag als 24-uursklok en de week als ritmeoverzicht.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0f8;--card:#fff;--ink:#202447;--mut:#666b8c;--line:#dde0ee;--sl:#6470d8;--fd:#e98a4b;--lu:#3b9c8a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141731;--card:#1f2345;--ink:#eceefe;--mut:#9ea3c8;--line:#30355f;--sl:#8f9bff;--fd:#ffad72;--lu:#64cdb8;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141731;--card:#1f2345;--ink:#eceefe;--mut:#9ea3c8;--line:#30355f;--sl:#8f9bff;--fd:#ffad72;--lu:#64cdb8;color-scheme:dark}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:16px 16px 100px}h1{font-size:26px;font-weight:800}small,.m{color:var(--mut)}
+button{font:600 16px Figtree,system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer}
+svg{width:100%;max-width:300px;display:block;margin:8px auto}circle{fill:none}svg text{fill:var(--ink);text-anchor:middle}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.big{padding:20px 8px;border:0;color:#171a35;font-size:18px;font-weight:800}
+.row{display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line)}.row b{width:48px}.row span{flex:1}.row button{border:0;background:none;color:var(--mut);padding:4px 10px}
+i{width:10px;height:10px;border-radius:5px;flex:none}
+.bar{position:relative;flex:1;height:26px;background:var(--card);border-radius:6px;overflow:hidden}.bar u{position:absolute;top:0;bottom:0;background:var(--sl)}.bar s{position:absolute;top:8px;width:9px;height:9px;border-radius:5px;background:var(--fd)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:8px;background:var(--card);border-top:1px solid var(--line);padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px))}nav button{flex:1;max-width:130px;border:0}nav .on{background:var(--sl);color:#fff}
+#sheet{position:fixed;inset:auto 0 0;background:var(--card);border-radius:24px 24px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 0 0 100vmax #0008;z-index:2;max-width:420px;margin:auto}
+[hidden]{display:none!important}input{width:100%;accent-color:var(--fd);margin:8px 0}
+</style></head><body><main id="app"></main>
+<div id="sheet" hidden></div><nav id="nav"></nav>
+<script>
+const H=36e5,D=864e5,$=id=>document.getElementById(id);
+const day=(n=0)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-n);return+d};
+function seed(){const a=[];for(let n=6;n>=0;n--){const b=day(n),j=((n*7)%5)/6;
+[[0,3.2],[4,6.5],[9,10.5],[12.5,14.5],[16.5,17.2],[19.5,23.8]].forEach(x=>a.push({t:'s',s:b+(x[0]+j/2)*H,e:b+x[1]*H}));
+[2.7,6.5,9,11.5,13.2,16,18,20.6].forEach((h,i)=>a.push({t:'f',s:b+(h+j/3)*H,k:'F',ml:[105,155,125,80,110,160,90,130][(i+n)%8]}));
+[7,11,15,19].forEach(h=>a.push({t:'l',s:b+(h+j)*H}))}
+return a.filter(x=>x.s<Date.now()&&(!x.e||x.e<Date.now()))}
+let S={ev:seed(),lu:false,bo:false,tags:{}};try{S=JSON.parse(localStorage.ritme2)||S}catch(e){}
+const ml_=b=>S.ev.filter(x=>x.t=='f'&&x.s>=b&&x.s<b+D),som=b=>ml_(b).reduce((t,x)=>t+(x.ml||0),0),TAGS=['Opvang','Oppas','Ziek'];
+const at=v=>{const[h,m]=v.split(':'),t=day()+h*H+m*6e4+Math.floor(Math.random()*999);return t>Date.now()?t-D:t};
+function tag(t){const d=day(),a=S.tags[d]||[];S.tags[d]=a.includes(t)?a.filter(x=>x!=t):[...a,t];save();draw()}
+let tab='Vandaag',ml=120;
+const save=()=>{try{localStorage.ritme2=JSON.stringify(S)}catch(e){}};
+const hm=t=>new Date(t).toLocaleTimeString('nl',{hour:'2-digit',minute:'2-digit'});
+const dur=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m<60?m+' min':Math.floor(m/60)+' u '+m%60+' min'};
+const name={L:'Borst links',R:'Borst rechts',F:'Fles'};
+const sleeping=()=>S.ev.find(x=>x.t=='s'&&!x.e);
+const slept=b=>S.ev.filter(x=>x.t=='s').reduce((t,x)=>t+Math.max(0,Math.min(x.e||Date.now(),b+D)-Math.max(x.s,b)),0);
+const inDay=b=>S.ev.filter(x=>x.s<b+D&&(x.e||x.s)>=b);
+const span=(x,b)=>{const a=Math.max(0,(x.s-b)/6e4),z=Math.min(1440,((x.e||Date.now())-b)/6e4);return[a,Math.max(4,z-a)]};
+function ring(){const b=day(),now=(Date.now()-b)/6e4;
+const arc=(c,a,l,r=100,w=22)=>`<circle cx="130" cy="130" r="${r}" pathLength="1440" stroke="var(--${c})" stroke-width="${w}" stroke-dasharray="${l} ${1440-l}" stroke-dashoffset="${-a}" transform="rotate(-90 130 130)"/>`;
+return `<svg viewBox="0 0 260 260" role="img" aria-label="24-uursklok van vandaag">${arc('line',0,1440)}${inDay(b).map(x=>x.t=='s'?arc('sl',...span(x,b)):x.t=='f'?arc('fd',span(x,b)[0],9,100,34):'').join('')}${arc('ink',now,3,100,42)}
+<text x="130" y="18" font-size="12">0</text><text x="249" y="134" font-size="12">6</text><text x="130" y="254" font-size="12">12</text><text x="11" y="134" font-size="12">18</text>
+<text x="130" y="124" font-size="28" font-weight="800">${dur(slept(b))}</text><text x="130" y="148" font-size="13">geslapen vandaag</text></svg>`}
+function draw(){const z=sleeping(),f=S.ev.filter(x=>x.t=='f').sort((a,b)=>b.s-a.s)[0];let h='';
+if(tab=='Vandaag'){h=`<h1>${z?'Slaapt nu, '+dur(Date.now()-z.s):'Wakker'}</h1><p class="m">${f?'Laatste voeding '+dur(Date.now()-f.s)+' geleden ('+name[f.k].toLowerCase()+')':'Nog geen voeding'}</p>${ring()}
+<p style="text-align:center"><b>${som(day())} ml</b> in ${ml_(day()).length} voedingen</p>
+<div class="two"><button class="big" style="background:var(--fd)" onclick="feed()">Voeding</button><button class="big" style="background:var(--sl)" onclick="sleep()">${z?'Wakker geworden':'Start slaap'}</button></div>
+<button style="width:100%;margin-bottom:10px" onclick="nap()">Slaap achteraf invullen</button>
+<div style="display:flex;gap:8px;margin-bottom:8px">${TAGS.map(t=>`<button style="flex:1;padding:8px;${(S.tags[day()]||[]).includes(t)?'background:var(--ink);color:var(--bg)':''}" onclick="tag('${t}')">${t}</button>`).join('')}</div>
+${S.lu?`<button style="width:100%" onclick="add({t:'l',s:Date.now()})">Luier verschoond</button>`:''}
+${inDay(day()).sort((a,b)=>b.s-a.s).map(x=>`<div class="row"><b>${hm(x.s)}</b><i style="background:var(--${{s:'sl',f:'fd',l:'lu'}[x.t]})"></i><span>${x.t=='s'?'Slaap, '+(x.e?dur(x.e-x.s):'bezig'):x.t=='f'?name[x.k]+(x.k=='F'?', '+(x.ml?x.ml+' ml':'hoeveelheid onbekend'):''):'Luier'}</span><button aria-label="Verwijder" onclick="del(${x.s})">✕</button></div>`).join('')}`}
+else if(tab=='Week'){h=week();if(view=='Ritme')for(let n=0;n<7;n++){const b=day(n);h+=`<div class="row"><b>${n?new Date(b).toLocaleDateString('nl',{weekday:'short'}):'nu'}</b><div class="bar">${inDay(b).map(x=>{const[a,l]=span(x,b);return x.t=='s'?`<u style="left:${a/14.4}%;width:${l/14.4}%"></u>`:x.t=='f'?`<s style="left:${a/14.4}%"></s>`:''}).join('')}</div></div><p class="m" style="font-size:13px;margin:2px 0 4px 58px">${som(b)} ml, ${Math.round(slept(b)/6e4)} min slaap ${(S.tags[b]||[]).join(', ')}</p>`}}
+else h=`<h1>Aanpassen</h1><div class="two"><button onclick="S.lu=!S.lu;save();draw()">Luiers: ${S.lu?'aan':'uit'}</button><button onclick="theme()">Licht of donker</button><button onclick="S.bo=!S.bo;save();draw()">Borstvoeding: ${S.bo?'aan':'uit'}</button></div><button style="width:100%" onclick="S.ev=[];save();draw()">Wis voorbeelddata</button>`;
+$('app').innerHTML=h;$('nav').innerHTML=['Vandaag','Week','Aanpassen'].map(t=>`<button class="${t==tab?'on':''}" onclick="tab='${t}';draw()">${t}</button>`).join('')}
+let view='Tabel';
+const dn=n=>n?new Date(day(n)).toLocaleDateString('nl',{weekday:'short',day:'numeric'}):'vandaag';
+function week(){let h=`<h1>Week</h1><div style="display:flex;gap:8px;margin:10px 0">${['Tabel','Grafiek','Ritme'].map(v=>`<button style="flex:1;padding:8px;${v==view?'background:var(--ink);color:var(--bg)':''}" onclick="view='${v}';draw()">${v}</button>`).join('')}</div>`;
+const d=[0,1,2,3,4,5,6];
+if(view=='Tabel'){const sl=b=>S.ev.filter(x=>x.t=='s'&&x.s>=b&&x.s<b+D).sort((a,c)=>a.s-c.s),mins=x=>Math.round(((x.e||Date.now())-x.s)/6e4),hoog=fn=>Math.max(1,...d.map(n=>fn(day(n)).length))*26;
+const rij=(x,v)=>`<div style="display:flex;justify-content:space-between;font-size:14px;height:26px"><span class="m">${hm(x.s)}</span>${v}</div>`,hf=hoog(ml_),hs=hoog(sl);
+h+=`<div style="display:flex;overflow-x:auto;background:var(--card);border-radius:14px;font-variant-numeric:tabular-nums">${d.map(n=>{const b=day(n);return`<div style="flex:0 0 112px;padding:10px 8px;border-right:1px solid var(--line)"><b>${dn(n)}</b><p style="color:var(--fd);font-weight:800;margin-top:6px">Voeding</p><div style="min-height:${hf}px">${ml_(b).sort((a,c)=>a.s-c.s).map(x=>rij(x,x.ml||'??')).join('')}</div><div style="border-top:2px solid var(--fd);padding-top:4px"><b>${som(b)} ml</b></div><p style="color:var(--sl);font-weight:800;margin-top:14px">Slaap (min)</p><div style="min-height:${hs}px">${sl(b).map(x=>rij(x,mins(x))).join('')}</div><div style="border-top:2px solid var(--sl);padding-top:4px"><b>${sl(b).reduce((t,x)=>t+mins(x),0)} min</b></div></div>`}).join('')}</div><p class="m">Veeg opzij voor eerdere dagen. Een slaapje telt bij de dag waarop het begon.</p>`}
+if(view=='Grafiek'){const chart=(t,c,fn,u)=>{const v=d.map(n=>fn(day(n))).reverse(),max=Math.max(1,...v);return`<p style="margin-top:16px"><b>${t}</b> <span class="m">gemiddeld ${Math.round(v.slice(0,6).reduce((a,x)=>a+x,0)/6)} ${u}</span></p><div style="display:flex;gap:6px;align-items:flex-end;height:150px">${v.map((x,i)=>`<div style="flex:1;text-align:center;font-size:12px">${Math.round(x)}<div style="height:${x/max*105}px;background:var(--${c});border-radius:6px 6px 0 0;opacity:${i==6?.45:1}"></div><span class="m">${6-i?new Date(day(6-i)).getDate():'nu'}</span></div>`).join('')}</div>`};
+h+=chart('Voeding','fd',som,'ml')+chart('Slaap','sl',b=>slept(b)/H,'uur')+`<p class="m">Vandaag is nog niet compleet en telt niet mee in het gemiddelde.</p>`}
+if(view=='Ritme')h+=`<p class="m">Blauw is slaap, oranje is voeding. Van 0 tot 24 uur.</p>`;
+return h}
+function add(x){S.ev.push(x);$('sheet').hidden=true;save();draw()}
+function del(s){S.ev=S.ev.filter(x=>x.s!=s);save();draw()}
+function sleep(){const z=sleeping();if(z){z.e=Date.now();save();draw()}else add({t:'s',s:Date.now(),e:null})}
+function open_(h){const e=$('sheet');e.hidden=false;e.innerHTML=h}
+const clock=()=>`<p>Tijd <input type="time" id="tm" value="${hm(Date.now())}" style="font-size:20px"></p>`;
+function step(n){ml=Math.max(5,ml+n);$('v').textContent=ml}
+function feed(){open_(`<h1>Voeding</h1>${clock()}${S.bo?`<div class="two">${['L','R'].map(k=>`<button onclick="add({t:'f',s:at(tm.value),k:'${k}'})">${name[k]}</button>`).join('')}</div>`:''}
+<p style="text-align:center;font-size:34px;font-weight:800"><span id="v">${ml}</span> ml</p><div style="display:flex;gap:8px">${[-25,-5,5,25].map(n=>`<button style="flex:1" onclick="step(${n})">${n>0?'+':''}${n}</button>`).join('')}</div>
+<div class="two"><button onclick="add({t:'f',s:at(tm.value),k:'F'})">Weet ik niet</button><button class="big" style="background:var(--fd);padding:12px" onclick="add({t:'f',s:at(tm.value),k:'F',ml})">Bewaar fles</button></div><button style="width:100%" onclick="sheet.hidden=true">Annuleer</button>`)}
+function nap(){open_(`<h1>Slaap achteraf</h1>${clock()}<p>Aantal minuten <input type="number" id="mn" value="45" min="1" style="font-size:20px"></p><div class="two"><button onclick="sheet.hidden=true">Annuleer</button><button class="big" style="background:var(--sl);padding:12px" onclick="const s=at(tm.value);add({t:'s',s,e:s+Math.max(1,mn.value)*6e4})">Bewaar slaap</button></div>`)}
+function theme(){const r=document.documentElement,d=r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');r.dataset.theme=d=='dark'?'light':'dark'}
+draw();setInterval(draw,30000);
+</script></body></html>

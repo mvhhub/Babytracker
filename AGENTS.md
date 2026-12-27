@@ -1,0 +1,11 @@
+# Regels
+- Project: Nederlandse babytracker (PWA) voor twee ouders, Android en iPhone.
+- Stack: HTML, CSS en JavaScript (ES-modules). Geen framework, geen build-stap. Firebase (alleen Auth en Firestore) via de gstatic-CDN, vaste versie. Hosting op GitHub Pages.
+- App-code in `public/`. Bestanden klein: `index.html`, `style.css`, `app.js` (schermen), `data.js` (opslag).
+- Lees alleen wat de fase noemt. Wijzig alleen wat nodig is; herschrijf geen werkende bestanden.
+- Geen extra libraries of functies zonder te vragen.
+- Voer alleen de gevraagde fase uit en stop daarna.
+- De gebruiker is beginner: antwoord kort, in het Nederlands, en zeg precies wat hij moet klikken of typen.
+- De gebruiker werkt alleen op een Android-telefoon. Gebruik relatieve paden (Pages draait in een submap).
+- Push na elke fase. Vraag toestemming vóór het verwijderen van data.
+- Sluit elke fase af door `docs/STATUS.md` bij te werken (max. 10 regels).
